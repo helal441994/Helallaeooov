@@ -1,0 +1,6 @@
+{
+  "name": "استوديو ألحان",
+  "description": "استوديو تأليف الموسيقى بالذكاء الاصطناعي بواجهة عربية كاملة مع دعم محرك MusicGen المجاني على Colab والتأليف المحلي بصيغ WAV و MIDI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

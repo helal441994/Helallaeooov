@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">استوديو ألحان</string>
+    <string name="studio_subtitle">تأليف موسيقي مجاني بالذكاء الاصطناعي • 100% بدون API مدفوع</string>
+    <string name="tab_studio">الاستوديو</string>
+    <string name="tab_history">سجل الألحان</string>
+    <string name="tab_colab">محرك Colab</string>
+    <string name="prompt_label">صف المقطوعة الموسيقية بالعربية</string>
+    <string name="prompt_placeholder">مثال: موسيقى عود شرقي حزينة وهادئة مع إيقاع بطيء وأجواء ليلية...</string>
+    <string name="enhanced_tags_label">الوسوم الموسيقية المحسّنة لنموذج MusicGen (إنجليزي)</string>
+    <string name="presets_title">قوالب جاهزة للمزاج والنوع</string>
+    <string name="duration_label">مدة المقطع</string>
+    <string name="seconds_unit">ثانية</string>
+    <string name="generate_button">توليد المقطوعة الآن</string>
+    <string name="generating_status">جارٍ التأليف والمعالجة الصوتية...</string>
+    <string name="engine_local_title">المحرك المحلي الفوري (WAV + MIDI)</string>
+    <string name="engine_local_desc">يعمل 100% على جهازك مجاناً بدون إنترنت أو GPU</string>
+    <string name="engine_colab_title">محرك MusicGen المجاني (Google Colab T4)</string>
+    <string name="engine_colab_desc">اتصل بسيرفر Python + Gradio المجاني لتوليد MusicGen-Small</string>
+    <string name="export_wav">تنزيل WAV</string>
+    <string name="export_midi">تنزيل MIDI</string>
+    <string name="export_mp3">تنزيل MP3</string>
+    <string name="share_track">مشاركة</string>
+    <string name="empty_history_title">لا توجد مقطوعات في الجلسة بعد</string>
+    <string name="empty_history_desc">اختر قالباً أو اكتب وصفاً موسيقياً واضغط على توليد للاستماع والمقارنة.</string>
+    <string name="colab_url_label">رابط سيرفر MusicGen (Gradio / FastAPI)</string>
+    <string name="colab_url_placeholder">https://xxxx.gradio.live أو http://10.0.2.2:7860</string>
+    <string name="test_connection">فحص الاتصال</string>
+    <string name="copy_colab_snippet">نسخ كود التشغيل في Google Colab</string>
+</resources>

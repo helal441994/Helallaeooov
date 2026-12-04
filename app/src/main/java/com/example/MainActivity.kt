@@ -158,6 +158,8 @@ fun AlhanStudioRoot(
                     uiState = uiState,
                     playbackState = playbackState,
                     onSelectPreset = viewModel::selectPreset,
+                    onUpdateLyrics = viewModel::updateLyrics,
+                    onAppendStructureTag = viewModel::appendStructureTag,
                     onUpdateArabicPrompt = viewModel::updateArabicPrompt,
                     onUpdateEnglishPrompt = viewModel::updateEnglishPromptOverride,
                     onUpdateDuration = viewModel::updateDuration,

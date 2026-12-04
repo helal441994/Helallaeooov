@@ -68,13 +68,13 @@ fun ColabSetupScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "تشغيل محرك facebook/musicgen-small مجاناً",
+                text = "تشغيل محرك الغناء ACE-Step-v1-3.5B مجاناً",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
             Text(
-                text = "يمكنك تشغيل نموذج MusicGen-Small مجاناً على بطاقة T4 GPU في Google Colab أو على حاسوبك المحلي عبر ملف backend/app.py، ثم لصق رابط الخادم هنا لتوليد الصوت مباشرة داخل التطبيق.",
+                text = "شغّل نموذج ACE-Step مجاناً على بطاقة T4 GPU في Google Colab لتوليد أغانٍ كاملة مع صوت غنائي وكلمات وموسيقى بطول 2 إلى 4 دقائق، ثم الصق رابط الخادم هنا بدون الحاجة لإعادة بناء التطبيق.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

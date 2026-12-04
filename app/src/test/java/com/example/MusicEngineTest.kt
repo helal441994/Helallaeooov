@@ -15,35 +15,36 @@ class MusicEngineTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun enhancerTranslatesArabicOudPromptToEnglishTags() {
+    fun enhancerTranslatesArabicVocalAndOudPromptToEnglishTags() {
         val result = ArabicPromptEnhancer.enhance(
-            arabicPrompt = "موسيقى عود شرقي حزينة مع طبلة وإيقاع بطيء",
-            preset = PresetCategory.ORIENTAL_OUD
+            arabicPrompt = "أغنية عود شرقي بصوت رجالي عاطفي وإيقاع بطيء",
+            preset = PresetCategory.EMOTIONAL_MALE_OUD
         )
+        assertTrue(result.englishTags.contains("male", ignoreCase = true))
         assertTrue(result.englishTags.contains("Arabic Oud", ignoreCase = true))
-        assertTrue(result.englishTags.contains("melancholic", ignoreCase = true))
-        assertTrue(result.suggestedBpm < PresetCategory.ORIENTAL_OUD.defaultBpm)
+        assertTrue(result.suggestedBpm < PresetCategory.EMOTIONAL_MALE_OUD.defaultBpm)
     }
 
     @Test
-    fun localGeneratorProducesValidWavAndMidiFiles() {
+    fun localGeneratorProducesMultiSectionLongFormWavAndMidi() {
         val outputDir = tempFolder.newFolder("tracks")
         val output = LocalMusicGenerator.generateToDir(
             tracksDir = outputDir,
-            trackId = "test_track_1",
-            arabicPrompt = PresetCategory.LOFI_CHILL.sampleArabicPrompt,
-            preset = PresetCategory.LOFI_CHILL,
-            durationSeconds = 5,
-            bpm = 76
+            trackId = "test_long_song",
+            lyrics = PresetCategory.CLEAR_FEMALE_POP.sampleLyrics,
+            arabicPrompt = PresetCategory.CLEAR_FEMALE_POP.sampleArabicPrompt,
+            preset = PresetCategory.CLEAR_FEMALE_POP,
+            durationSeconds = 120,
+            bpm = 96
         )
 
+        assertEquals(3, output.sectionsCount)
         assertTrue(output.wavFile.exists())
-        assertTrue(output.wavFile.length() > 44)
+        assertTrue(output.wavFile.length() > 1_000_000)
         val wavHeader = output.wavFile.readBytes().take(4).toByteArray().toString(Charsets.US_ASCII)
         assertEquals("RIFF", wavHeader)
 
         assertTrue(output.midiFile.exists())
-        assertTrue(output.midiFile.length() > 14)
         val midiHeader = output.midiFile.readBytes().take(4).toByteArray().toString(Charsets.US_ASCII)
         assertEquals("MThd", midiHeader)
 

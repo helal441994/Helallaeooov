@@ -1,12 +1,17 @@
 torch>=2.1.0
-transformers>=4.40.0
-accelerate>=0.29.0
+diffusers>=0.32.0
+transformers>=4.46.0
+accelerate>=0.34.0
+soundfile>=0.12.1
 scipy>=1.11.0
 numpy>=1.24.0
 pydub>=0.25.1
 midiutil>=1.2.1
 pretty_midi>=0.2.10
-gradio>=4.36.0
+gradio>=4.44.0
 fastapi>=0.111.0
 uvicorn>=0.30.0
 pydantic>=2.7.0
+loguru>=0.7.2
+# Install ACE-Step from GitHub in Colab / local env:
+# pip install git+https://github.com/ace-step/ACE-Step.git

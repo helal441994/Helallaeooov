@@ -40,17 +40,19 @@ enum class StudioTab {
 
 data class StudioUiState(
     val activeTab: StudioTab = StudioTab.STUDIO,
-    val selectedPreset: PresetCategory = PresetCategory.ORIENTAL_OUD,
-    val arabicPrompt: String = PresetCategory.ORIENTAL_OUD.sampleArabicPrompt,
-    val englishPromptPreview: String = PresetCategory.ORIENTAL_OUD.englishTags,
-    val detectedMoodTag: String = PresetCategory.ORIENTAL_OUD.arabicTitle,
-    val suggestedBpm: Int = PresetCategory.ORIENTAL_OUD.defaultBpm,
-    val durationSeconds: Int = 12,
+    val selectedPreset: PresetCategory = PresetCategory.EMOTIONAL_MALE_OUD,
+    val lyricsText: String = PresetCategory.EMOTIONAL_MALE_OUD.sampleLyrics,
+    val arabicPrompt: String = PresetCategory.EMOTIONAL_MALE_OUD.sampleArabicPrompt,
+    val englishPromptPreview: String = PresetCategory.EMOTIONAL_MALE_OUD.englishTags,
+    val detectedMoodTag: String = PresetCategory.EMOTIONAL_MALE_OUD.arabicTitle,
+    val suggestedBpm: Int = PresetCategory.EMOTIONAL_MALE_OUD.defaultBpm,
+    val durationSeconds: Int = 120,
     val engineMode: EngineMode = EngineMode.LOCAL_SYNTH,
     val colabServerUrl: String = "",
     val healthResult: ServerHealthResult? = null,
     val isCheckingHealth: Boolean = false,
     val isGenerating: Boolean = false,
+    val generationProgressPercent: Int = 0,
     val generationProgressLabel: String = "",
     val currentTrack: GeneratedTrack? = null,
     val sessionHistory: List<GeneratedTrack> = emptyList(),
@@ -70,7 +72,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val prefs = getApplication<Application>().studioDataStore.data.first()
             val savedUrl = prefs[colabUrlPrefKey].orEmpty()
-            _uiState.update { it.copy(colabServerUrl = savedUrl) }
+            _uiState.update {
+                it.copy(
+                    colabServerUrl = savedUrl,
+                    engineMode = if (savedUrl.isNotBlank()) EngineMode.COLAB_ACESTEP else EngineMode.LOCAL_SYNTH
+                )
+            }
         }
         recomputeEnhancedTags()
     }
@@ -84,12 +91,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 selectedPreset = preset,
+                lyricsText = preset.sampleLyrics,
                 arabicPrompt = preset.sampleArabicPrompt,
                 englishPromptPreview = enhanced.englishTags,
                 detectedMoodTag = enhanced.detectedMoodTag,
                 suggestedBpm = enhanced.suggestedBpm
             )
         }
+    }
+
+    fun updateLyrics(newLyrics: String) {
+        _uiState.update { it.copy(lyricsText = newLyrics) }
+    }
+
+    fun appendStructureTag(tag: String) {
+        val current = _uiState.value.lyricsText.trimEnd()
+        val updated = if (current.isEmpty()) "$tag\n" else "$current\n$tag\n"
+        _uiState.update { it.copy(lyricsText = updated) }
     }
 
     fun updateArabicPrompt(newPrompt: String) {
@@ -102,7 +120,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateDuration(seconds: Int) {
-        _uiState.update { it.copy(durationSeconds = seconds.coerceIn(5, 30)) }
+        _uiState.update { it.copy(durationSeconds = seconds.coerceIn(30, 240)) }
     }
 
     fun selectEngineMode(mode: EngineMode) {
@@ -149,6 +167,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         if (state.isGenerating) return
 
+        val lyricsToUse = state.lyricsText.ifBlank { state.selectedPreset.sampleLyrics }
         val promptToUse = state.arabicPrompt.ifBlank { state.selectedPreset.sampleArabicPrompt }
         val englishToUse = state.englishPromptPreview.ifBlank { state.selectedPreset.englishTags }
 
@@ -156,10 +175,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     isGenerating = true,
-                    generationProgressLabel = if (state.engineMode == EngineMode.COLAB_MUSICGEN) {
-                        "جارٍ الإرسال إلى محرك MusicGen في Colab..."
+                    generationProgressPercent = 8,
+                    generationProgressLabel = if (state.engineMode == EngineMode.COLAB_ACESTEP) {
+                        "جارٍ الاتصال بمحرك الغناء ACE-Step..."
                     } else {
-                        "جارٍ تأليف الألحان وتوليد WAV و MIDI محلياً..."
+                        "جارٍ تأليف المقاطع المتعددة وتجهيز WAV و MIDI محلياً..."
                     },
                     statusMessage = null
                 )
@@ -169,27 +189,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val timestamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             val context = getApplication<Application>()
 
-            val generatedTrack: GeneratedTrack? = if (state.engineMode == EngineMode.COLAB_MUSICGEN) {
-                val remoteResult = ColabMusicGenClient.generateFromServer(
+            val generatedTrack: GeneratedTrack? = if (state.engineMode == EngineMode.COLAB_ACESTEP) {
+                val remoteResult = ColabMusicGenClient.generateSongFromServer(
                     context = context,
                     rawBaseUrl = state.colabServerUrl,
                     trackId = trackId,
+                    lyrics = lyricsToUse,
                     arabicPrompt = promptToUse,
-                    englishPrompt = englishToUse,
+                    englishTags = englishToUse,
                     preset = state.selectedPreset,
-                    durationSeconds = state.durationSeconds
+                    durationSeconds = state.durationSeconds,
+                    onStageProgress = { stageArabic, pct ->
+                        _uiState.update { s ->
+                            s.copy(
+                                generationProgressLabel = stageArabic,
+                                generationProgressPercent = pct.coerceIn(5, 99)
+                            )
+                        }
+                    }
                 )
                 remoteResult.fold(
                     onSuccess = { out ->
                         GeneratedTrack(
                             id = trackId,
                             titleArabic = "${state.selectedPreset.arabicTitle} • ${state.detectedMoodTag}",
+                            lyrics = lyricsToUse,
                             arabicPrompt = promptToUse,
                             englishPrompt = out.englishPromptUsed,
                             preset = state.selectedPreset,
                             durationSeconds = state.durationSeconds,
+                            sectionsCount = out.sectionsGenerated,
                             bpm = state.suggestedBpm,
-                            engineMode = EngineMode.COLAB_MUSICGEN,
+                            engineMode = EngineMode.COLAB_ACESTEP,
                             engineLabel = out.engineLabel,
                             wavFilePath = out.wavFile.absolutePath,
                             midiFilePath = out.midiFile?.absolutePath,
@@ -202,17 +233,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
-                                statusMessage = err.localizedMessage ?: "تعذر التوليد عبر خادم Colab"
+                                generationProgressPercent = 0,
+                                statusMessage = err.localizedMessage ?: "تعذر التوليد عبر خادم ACE-Step"
                             )
                         }
                         null
                     }
                 )
             } else {
+                _uiState.update {
+                    it.copy(
+                        generationProgressPercent = 45,
+                        generationProgressLabel = "جارٍ بناء المقاطع (Verse -> Chorus -> Outro) ودمج الصوت..."
+                    )
+                }
                 val localOut = withContext(Dispatchers.Default) {
                     LocalMusicGenerator.generate(
                         context = context,
                         trackId = trackId,
+                        lyrics = lyricsToUse,
                         arabicPrompt = promptToUse,
                         preset = state.selectedPreset,
                         durationSeconds = state.durationSeconds,
@@ -222,13 +261,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 GeneratedTrack(
                     id = trackId,
                     titleArabic = "${state.selectedPreset.arabicTitle} • ${state.detectedMoodTag}",
+                    lyrics = lyricsToUse,
                     arabicPrompt = promptToUse,
                     englishPrompt = englishToUse,
                     preset = state.selectedPreset,
                     durationSeconds = state.durationSeconds,
+                    sectionsCount = localOut.sectionsCount,
                     bpm = localOut.bpm,
                     engineMode = EngineMode.LOCAL_SYNTH,
-                    engineLabel = "المحرك المحلي (WAV + MIDI)",
+                    engineLabel = "المحرك المحلي (${localOut.sectionsCount} مقاطع • WAV + MIDI)",
                     wavFilePath = localOut.wavFile.absolutePath,
                     midiFilePath = localOut.midiFile.absolutePath,
                     mp3FilePath = null,
@@ -241,19 +282,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
+                        generationProgressPercent = 100,
                         currentTrack = generatedTrack,
                         sessionHistory = listOf(generatedTrack) + it.sessionHistory,
-                        statusMessage = "تم توليد المقطوعة بنجاح (${generatedTrack.durationSeconds} ثانية)"
+                        statusMessage = "تم توليد الأغنية بنجاح (${generatedTrack.durationSeconds} ثانية • ${generatedTrack.sectionsCount} مقاطع)"
                     )
                 }
                 playerManager.togglePlay(generatedTrack.id, generatedTrack.wavFilePath)
             }
         }
-    }
-
-    fun selectTrackForPlayback(track: GeneratedTrack) {
-        _uiState.update { it.copy(currentTrack = track) }
-        playerManager.togglePlay(track.id, track.wavFilePath)
     }
 
     fun togglePlayTrack(track: GeneratedTrack) {
@@ -281,7 +318,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val mp3Path = track.mp3FilePath
         if (mp3Path == null) {
             _uiState.update {
-                it.copy(statusMessage = "صيغة MP3 متاحة عند التوليد عبر خادم Colab MusicGen؛ متاح محلياً WAV و MIDI.")
+                it.copy(statusMessage = "صيغة MP3 متاحة عند التوليد عبر خادم ACE-Step؛ متاح محلياً WAV و MIDI.")
             }
             return
         }
@@ -299,7 +336,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun exportMidi(track: GeneratedTrack) {
         val midiPath = track.midiFilePath
         if (midiPath == null) {
-            _uiState.update { it.copy(statusMessage = "ملف MIDI غير متاح لهذه المقطوعة.") }
+            _uiState.update { it.copy(statusMessage = "ملف MIDI غير متاح لهذه الأغنية.") }
             return
         }
         val result = TrackExporter.saveToDownloadsOrShare(
@@ -318,7 +355,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             context = getApplication(),
             sourcePath = track.wavFilePath,
             mimeType = "audio/wav",
-            chooserTitle = "مشاركة المقطوعة الصوتية"
+            chooserTitle = "مشاركة الأغنية"
         )
         if (!ok) {
             _uiState.update { it.copy(statusMessage = "تعذر فتح نافذة المشاركة") }

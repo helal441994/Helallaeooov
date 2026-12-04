@@ -152,7 +152,7 @@ fun TrackPlayerCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
-                        text = "${track.bpm} BPM • ${track.createdAtLabel}",
+                        text = "${track.sectionsCount} مقاطع • ${track.bpm} BPM • ${track.createdAtLabel}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

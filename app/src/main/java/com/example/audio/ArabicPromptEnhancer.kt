@@ -11,8 +11,19 @@ data class EnhancedPromptResult(
 object ArabicPromptEnhancer {
 
     private val keywordMap: List<Pair<String, String>> = listOf(
+        // Vocal Styles
+        "صوت رجالي" to "male lead vocal",
+        "رجالي" to "male lead vocal",
+        "صوت نسائي" to "female lead vocal",
+        "نسائي" to "female lead vocal",
+        "عاطفي" to "emotional heartfelt singing",
+        "نقي" to "clear crisp vocal tone",
+        "جهوري" to "powerful anthem vocals",
+        "غنائي" to "melodic singing vocals",
+        "كورال" to "rich backing choir harmonies",
+
         // Instruments
-        "عود" to "authentic Arabic Oud solo",
+        "عود" to "authentic Arabic Oud",
         "ناي" to "breathy Ney flute",
         "قانون" to "shimmering Qanun zither",
         "كمان" to "expressive solo violin",
@@ -23,54 +34,35 @@ object ArabicPromptEnhancer {
         "طبلة" to "darbuka hand percussion",
         "رق" to "traditional riq tambourine",
         "طبول" to "deep cinematic drums",
-        "إيقاع" to "groovy rhythmic beat",
-        "ايقاع" to "groovy rhythmic beat",
+        "إيقاع" to "modern rhythmic beat",
+        "ايقاع" to "modern rhythmic beat",
         "سينث" to "analog Juno synthesizer",
         "باص" to "warm deep bassline",
         "أوركسترا" to "full symphonic orchestra",
-        "اوركسترا" to "full symphonic orchestra",
-        "نحاسيات" to "dramatic brass horns",
 
-        // Moods & Atmospheres
-        "حزين" to "melancholic emotional minor key",
-        "شجن" to "nostalgic soulful yearning",
+        // Genres & Moods
+        "بوب" to "modern Arabic pop",
+        "هيب هوب" to "hip-hop beat 808 bass",
+        "راب" to "rhythmic rap vocal flow",
+        "طرب" to "traditional Arabic tarab",
+        "حزين" to "melancholic minor key",
         "هادئ" to "calm peaceful ambient",
-        "مريح" to "relaxing soothing atmosphere",
-        "استرخاء" to "deep relaxation chillout",
-        "دراسة" to "focused study background",
-        "نوم" to "gentle dreamy lullaby",
+        "استرخاء" to "relaxing chillout atmosphere",
         "حماسي" to "energetic uplifting driving",
         "ملحمي" to "epic heroic dramatic",
-        "سعيد" to "bright joyful uplifting",
-        "مبهج" to "cheerful sunny groove",
         "رومانسي" to "romantic tender intimate",
-        "غامض" to "mysterious dark atmospheric",
         "ليلي" to "nocturnal midnight mood",
-        "ليلية" to "nocturnal midnight mood",
         "دافئ" to "warm analog saturation",
-        "مطر" to "soft rain ambience",
-        "صحراء" to "desert mirage soundscape",
-        "فينيل" to "subtle lo-fi vinyl crackle",
-
-        // Genres & Scales
         "شرقي" to "Middle Eastern Arabic maqam",
-        "حجاز" to "Hijaz maqam microtonal flavor",
-        "نهاوند" to "Nahawand maqam",
-        "تراثي" to "traditional heritage acoustic",
+        "حجاز" to "Hijaz maqam",
         "لو فاي" to "lo-fi hip hop chill beat",
         "سينمائي" to "cinematic film score",
         "سينثويف" to "80s retro synthwave",
-        "إلكتروني" to "modern electronic production",
-        "الكتروني" to "modern electronic production",
         "أكوستيك" to "unplugged acoustic studio",
-        "اكوستيك" to "unplugged acoustic studio",
-        "جاز" to "smooth jazz chords",
-        "نيون" to "retro neon night drive",
 
         // Tempos
         "بطيء" to "slow laid-back tempo",
         "بطيئة" to "slow laid-back tempo",
-        "متوسط" to "moderate groove tempo",
         "سريع" to "fast energetic tempo",
         "سريعة" to "fast energetic tempo"
     )
@@ -93,17 +85,18 @@ object ArabicPromptEnhancer {
         }
 
         val bpm = when {
-            cleaned.contains("بطي") -> (preset.defaultBpm - 16).coerceIn(60, 145)
+            cleaned.contains("بطي") -> (preset.defaultBpm - 14).coerceIn(60, 145)
             cleaned.contains("سريع") || cleaned.contains("حماس") ->
-                (preset.defaultBpm + 18).coerceIn(65, 145)
+                (preset.defaultBpm + 14).coerceIn(65, 145)
             else -> preset.defaultBpm
         }
 
         val moodSummary = when {
-            cleaned.contains("حزين") || cleaned.contains("شجن") -> "حزين وشجي"
-            cleaned.contains("ملحمي") || cleaned.contains("حماس") -> "ملحمي حماسي"
-            cleaned.contains("هادئ") || cleaned.contains("استرخاء") -> "هادئ ومريح"
-            cleaned.contains("سعيد") || cleaned.contains("مبهج") -> "مبهج ونشيط"
+            cleaned.contains("نسائي") -> "صوت نسائي"
+            cleaned.contains("رجالي") -> "صوت رجالي"
+            cleaned.contains("حزين") -> "حزين وشجي"
+            cleaned.contains("حماس") || cleaned.contains("هيب هوب") -> "حماسي قوي"
+            cleaned.contains("هادئ") || cleaned.contains("لو فاي") -> "هادئ ومريح"
             else -> preset.arabicTitle
         }
 
@@ -113,7 +106,7 @@ object ArabicPromptEnhancer {
                 append(", ")
             }
             append(preset.englishTags)
-            append(", $bpm BPM, high fidelity studio mix")
+            append(", $bpm BPM, high fidelity")
         }
 
         return EnhancedPromptResult(

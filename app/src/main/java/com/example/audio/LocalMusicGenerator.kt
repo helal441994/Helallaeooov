@@ -21,7 +21,8 @@ data class LocalGenerationOutput(
     val wavFile: File,
     val midiFile: File,
     val waveformPeaks: List<Float>,
-    val bpm: Int
+    val bpm: Int,
+    val sectionsCount: Int
 )
 
 object LocalMusicGenerator {
@@ -31,6 +32,7 @@ object LocalMusicGenerator {
     fun generate(
         context: Context,
         trackId: String,
+        lyrics: String,
         arabicPrompt: String,
         preset: PresetCategory,
         durationSeconds: Int,
@@ -40,6 +42,7 @@ object LocalMusicGenerator {
         return generateToDir(
             tracksDir = tracksDir,
             trackId = trackId,
+            lyrics = lyrics,
             arabicPrompt = arabicPrompt,
             preset = preset,
             durationSeconds = durationSeconds,
@@ -50,6 +53,7 @@ object LocalMusicGenerator {
     fun generateToDir(
         tracksDir: File,
         trackId: String,
+        lyrics: String = "",
         arabicPrompt: String,
         preset: PresetCategory,
         durationSeconds: Int,
@@ -59,14 +63,23 @@ object LocalMusicGenerator {
         val wavFile = File(tracksDir, "${trackId}.wav")
         val midiFile = File(tracksDir, "${trackId}.mid")
 
-        val seed = (arabicPrompt + preset.id + durationSeconds).hashCode()
+        val safeDuration = durationSeconds.coerceIn(5, 240)
+        val sectionsCount = when {
+            safeDuration <= 60 -> 1
+            safeDuration <= 105 -> 2
+            safeDuration <= 155 -> 3
+            safeDuration <= 205 -> 4
+            else -> 5
+        }
+
+        val seed = (lyrics + arabicPrompt + preset.id + safeDuration).hashCode()
         val rng = Random(seed)
 
-        val totalSamples = SAMPLE_RATE * durationSeconds
-        val mixBuffer = DoubleArray(totalSamples)
+        val totalSamples = SAMPLE_RATE * safeDuration
+        val mixBuffer = FloatArray(totalSamples)
 
-        val stepDurationSec = 60.0 / bpm / 2.0 // Eighth-note grid
-        val totalSteps = ((durationSeconds / stepDurationSec).toInt()).coerceAtLeast(8)
+        val stepDurationSec = 60.0 / bpm / 2.0
+        val totalSteps = ((safeDuration / stepDurationSec).toInt()).coerceAtLeast(8)
 
         val scale = preset.scaleIntervals
         val rootMidi = preset.rootMidiNote
@@ -74,33 +87,34 @@ object LocalMusicGenerator {
         val chordEvents = mutableListOf<MidiNoteEvent>()
         val bassEvents = mutableListOf<MidiNoteEvent>()
 
-        // Chord progression degrees (indices into scale)
         val progression = when (preset) {
-            PresetCategory.ORIENTAL_OUD -> listOf(0, 1, 3, 0, 4, 3, 1, 0)
-            PresetCategory.LOFI_CHILL -> listOf(0, 3, 4, 2)
-            PresetCategory.EPIC_CINEMATIC -> listOf(0, 5, 3, 4)
-            PresetCategory.SYNTHWAVE -> listOf(0, 5, 2, 4)
-            PresetCategory.ACOUSTIC -> listOf(0, 4, 3, 0)
+            PresetCategory.EMOTIONAL_MALE_OUD -> listOf(0, 1, 3, 0, 4, 3, 1, 0)
+            PresetCategory.CLEAR_FEMALE_POP -> listOf(0, 5, 3, 4)
+            PresetCategory.OUD_MODERN_GROOVE -> listOf(0, 1, 4, 3)
+            PresetCategory.LOFI_CHILL_VOCAL -> listOf(0, 3, 4, 2)
+            PresetCategory.ENERGETIC_ANTHEM -> listOf(0, 5, 2, 4)
         }
 
         var currentScaleDegree = 0
         for (step in 0 until totalSteps) {
             val stepStartSec = step * stepDurationSec
-            if (stepStartSec >= durationSeconds) break
+            if (stepStartSec >= safeDuration) break
 
-            val barIndex = (step / 8) % progression.size
+            val sectionIdx = ((stepStartSec / safeDuration) * sectionsCount).toInt().coerceIn(0, sectionsCount - 1)
+            val isChorusOrPeak = (sectionIdx % 2 == 1) || (sectionsCount == 1)
+            val barIndex = ((step / 8) + sectionIdx) % progression.size
             val chordDegree = progression[barIndex]
 
-            // Chords & Bass on bar/half-bar boundaries
             if (step % 4 == 0) {
                 val chordRoot = rootMidi + scale[chordDegree % scale.size]
                 val chordThird = rootMidi + scale[(chordDegree + 2) % scale.size] +
                     if (chordDegree + 2 >= scale.size) 12 else 0
                 val chordFifth = rootMidi + scale[(chordDegree + 4) % scale.size] +
                     if (chordDegree + 4 >= scale.size) 12 else 0
-                val chordDur = min(stepDurationSec * 3.8, durationSeconds - stepStartSec)
+                val chordDur = min(stepDurationSec * 3.8, safeDuration - stepStartSec)
 
                 if (chordDur > 0.05) {
+                    val chordAmp = if (isChorusOrPeak) 0.14 else 0.10
                     val chordNotes = listOf(chordRoot, chordThird, chordFifth)
                     for (note in chordNotes) {
                         chordEvents.add(MidiNoteEvent(note, stepStartSec, chordDur, 68))
@@ -109,7 +123,7 @@ object LocalMusicGenerator {
                             freq = midiToFreq(note),
                             startSec = stepStartSec,
                             durationSec = chordDur,
-                            amplitude = 0.13,
+                            amplitude = chordAmp,
                             preset = preset,
                             isPad = true
                         )
@@ -122,19 +136,13 @@ object LocalMusicGenerator {
                         freq = midiToFreq(bassNote),
                         startSec = stepStartSec,
                         durationSec = chordDur,
-                        amplitude = 0.24
+                        amplitude = if (isChorusOrPeak) 0.25 else 0.18
                     )
                 }
             }
 
-            // Melody note generation with natural rhythmic rests
-            val playChance = when (preset) {
-                PresetCategory.SYNTHWAVE -> 0.88
-                PresetCategory.ORIENTAL_OUD -> 0.78
-                PresetCategory.EPIC_CINEMATIC -> 0.70
-                else -> 0.74
-            }
-
+            // Vocal-formant lead melody (higher intensity during chorus sections)
+            val playChance = if (isChorusOrPeak) 0.82 else 0.72
             if (step == 0 || rng.nextDouble() < playChance) {
                 val delta = listOf(-2, -1, 0, 1, 2, 1, -1).random(rng)
                 currentScaleDegree = (currentScaleDegree + delta).coerceIn(0, scale.size * 2 - 2)
@@ -142,7 +150,7 @@ object LocalMusicGenerator {
                 val interval = scale[currentScaleDegree % scale.size]
                 val melodyMidi = rootMidi + 12 + octaveOffset + interval
                 val noteSteps = if (rng.nextDouble() < 0.35) 2 else 1
-                val noteDur = min(stepDurationSec * noteSteps * 0.92, durationSeconds - stepStartSec)
+                val noteDur = min(stepDurationSec * noteSteps * 0.92, safeDuration - stepStartSec)
 
                 if (noteDur > 0.05) {
                     melodyEvents.add(MidiNoteEvent(melodyMidi, stepStartSec, noteDur, 102))
@@ -151,43 +159,40 @@ object LocalMusicGenerator {
                         freq = midiToFreq(melodyMidi),
                         startSec = stepStartSec,
                         durationSec = noteDur,
-                        amplitude = 0.32,
+                        amplitude = if (isChorusOrPeak) 0.33 else 0.26,
                         preset = preset,
                         isPad = false
                     )
                 }
             }
 
-            // Percussion groove
             renderPercussionStep(
                 buffer = mixBuffer,
                 step = step,
                 startSec = stepStartSec,
                 preset = preset,
+                isChorusOrPeak = isChorusOrPeak,
                 rng = rng
             )
         }
 
-        // Subtle vinyl warmth for Lo-Fi
-        if (preset == PresetCategory.LOFI_CHILL) {
+        if (preset == PresetCategory.LOFI_CHILL_VOCAL) {
             for (i in mixBuffer.indices) {
-                if (rng.nextDouble() < 0.0018) {
-                    mixBuffer[i] += (rng.nextDouble() - 0.5) * 0.08
+                if (rng.nextDouble() < 0.0014) {
+                    mixBuffer[i] += ((rng.nextDouble() - 0.5) * 0.06).toFloat()
                 }
             }
         }
 
-        // Gentle studio delay/reverb feedback (~140ms)
         val delaySamples = (SAMPLE_RATE * 0.14).toInt()
         for (i in delaySamples until totalSamples) {
-            mixBuffer[i] += mixBuffer[i - delaySamples] * 0.22
+            mixBuffer[i] += mixBuffer[i - delaySamples] * 0.20f
         }
 
-        // Soft master limiter & fade-out tail
-        val fadeSamples = (SAMPLE_RATE * 0.6).toInt().coerceAtMost(totalSamples / 4)
+        val fadeSamples = (SAMPLE_RATE * 0.8).toInt().coerceAtMost(totalSamples / 4)
         for (i in 0 until fadeSamples) {
             val idx = totalSamples - 1 - i
-            mixBuffer[idx] *= (i.toDouble() / fadeSamples)
+            mixBuffer[idx] *= (i.toFloat() / fadeSamples)
         }
 
         val pcmSamples = ShortArray(totalSamples)
@@ -211,12 +216,13 @@ object LocalMusicGenerator {
             wavFile = wavFile,
             midiFile = midiFile,
             waveformPeaks = peaks,
-            bpm = bpm
+            bpm = bpm,
+            sectionsCount = sectionsCount
         )
     }
 
     private fun renderVoice(
-        buffer: DoubleArray,
+        buffer: FloatArray,
         freq: Double,
         startSec: Double,
         durationSec: Double,
@@ -229,12 +235,7 @@ object LocalMusicGenerator {
         val endSample = min(buffer.size, startSample + count)
         if (endSample <= startSample) return
 
-        val attackSec = when {
-            isPad && preset == PresetCategory.EPIC_CINEMATIC -> 0.18
-            isPad -> 0.04
-            preset == PresetCategory.EPIC_CINEMATIC -> 0.09
-            else -> 0.008
-        }
+        val attackSec = if (isPad) 0.05 else 0.015
 
         for (i in startSample until endSample) {
             val t = (i - startSample).toDouble() / SAMPLE_RATE
@@ -242,56 +243,48 @@ object LocalMusicGenerator {
                 t / attackSec
             } else {
                 val decayRate = when (preset) {
-                    PresetCategory.ORIENTAL_OUD -> if (isPad) 1.4 else 3.2
-                    PresetCategory.ACOUSTIC -> if (isPad) 1.5 else 2.8
-                    PresetCategory.LOFI_CHILL -> 2.1
-                    PresetCategory.SYNTHWAVE -> 1.6
-                    PresetCategory.EPIC_CINEMATIC -> 0.9
+                    PresetCategory.EMOTIONAL_MALE_OUD, PresetCategory.OUD_MODERN_GROOVE -> if (isPad) 1.4 else 2.6
+                    PresetCategory.CLEAR_FEMALE_POP -> 1.8
+                    PresetCategory.LOFI_CHILL_VOCAL -> 2.1
+                    PresetCategory.ENERGETIC_ANTHEM -> 1.3
                 }
                 exp(-(t - attackSec) * decayRate)
             }
 
-            val vibrato = if (!isPad && (preset == PresetCategory.ORIENTAL_OUD || preset == PresetCategory.EPIC_CINEMATIC)) {
-                1.0 + 0.0035 * sin(2.0 * PI * 5.2 * t)
-            } else {
-                1.0
-            }
-
+            val vibrato = if (!isPad) 1.0 + 0.004 * sin(2.0 * PI * 5.2 * t) else 1.0
             val f = freq * vibrato
             val wave = when (preset) {
-                PresetCategory.ORIENTAL_OUD, PresetCategory.ACOUSTIC -> {
+                PresetCategory.EMOTIONAL_MALE_OUD, PresetCategory.OUD_MODERN_GROOVE -> {
                     val h1 = sin(2.0 * PI * f * t)
-                    val h2 = 0.48 * sin(2.0 * PI * f * 2.0 * t) * exp(-t * 4.5)
-                    val h3 = 0.25 * sin(2.0 * PI * f * 3.0 * t) * exp(-t * 7.0)
+                    val h2 = 0.45 * sin(2.0 * PI * f * 2.0 * t) * exp(-t * 3.5)
+                    val h3 = 0.22 * sin(2.0 * PI * f * 3.0 * t) * exp(-t * 5.5)
                     (h1 + h2 + h3) * 0.65
                 }
-                PresetCategory.LOFI_CHILL -> {
+                PresetCategory.LOFI_CHILL_VOCAL -> {
                     val h1 = sin(2.0 * PI * f * t)
-                    val bell = 0.25 * sin(2.0 * PI * f * 4.0 * t) * exp(-t * 12.0)
+                    val bell = 0.25 * sin(2.0 * PI * f * 4.0 * t) * exp(-t * 10.0)
                     (h1 + bell) * 0.85
                 }
-                PresetCategory.SYNTHWAVE -> {
-                    // Warm bandlimited saw-like blend
+                PresetCategory.ENERGETIC_ANTHEM -> {
                     val h1 = sin(2.0 * PI * f * t)
-                    val h2 = 0.45 * sin(2.0 * PI * f * 2.0 * t)
-                    val h3 = 0.25 * sin(2.0 * PI * f * 3.0 * t)
-                    val h4 = 0.14 * sin(2.0 * PI * f * 4.0 * t)
-                    (h1 + h2 + h3 + h4) * 0.55
+                    val h2 = 0.42 * sin(2.0 * PI * f * 2.0 * t)
+                    val h3 = 0.22 * sin(2.0 * PI * f * 3.0 * t)
+                    (h1 + h2 + h3) * 0.58
                 }
-                PresetCategory.EPIC_CINEMATIC -> {
-                    val detuned1 = sin(2.0 * PI * f * 0.997 * t)
-                    val detuned2 = sin(2.0 * PI * f * 1.003 * t)
-                    val octave = 0.35 * sin(2.0 * PI * f * 2.0 * t)
-                    (detuned1 + detuned2 + octave) * 0.45
+                PresetCategory.CLEAR_FEMALE_POP -> {
+                    val detuned1 = sin(2.0 * PI * f * 0.998 * t)
+                    val detuned2 = sin(2.0 * PI * f * 1.002 * t)
+                    val octave = 0.30 * sin(2.0 * PI * f * 2.0 * t)
+                    (detuned1 + detuned2 + octave) * 0.48
                 }
             }
 
-            buffer[i] += wave * env * amplitude
+            buffer[i] += (wave * env * amplitude).toFloat()
         }
     }
 
     private fun renderBass(
-        buffer: DoubleArray,
+        buffer: FloatArray,
         freq: Double,
         startSec: Double,
         durationSec: Double,
@@ -303,59 +296,46 @@ object LocalMusicGenerator {
             val t = (i - startSample).toDouble() / SAMPLE_RATE
             val env = min(1.0, t / 0.015) * exp(-t * 1.3)
             val wave = sin(2.0 * PI * freq * t) + 0.25 * sin(2.0 * PI * freq * 2.0 * t)
-            buffer[i] += wave * env * amplitude
+            buffer[i] += (wave * env * amplitude).toFloat()
         }
     }
 
     private fun renderPercussionStep(
-        buffer: DoubleArray,
+        buffer: FloatArray,
         step: Int,
         startSec: Double,
         preset: PresetCategory,
+        isChorusOrPeak: Boolean,
         rng: Random
     ) {
         val startSample = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
         val beatPos = step % 8
 
-        // Kick / Dum on 0 and 4 (and syncopation on 3 for Oriental)
         val hitKick = beatPos == 0 || beatPos == 4 ||
-            (preset == PresetCategory.ORIENTAL_OUD && beatPos == 3)
+            (preset == PresetCategory.OUD_MODERN_GROOVE && beatPos == 3)
         if (hitKick) {
             val len = min(buffer.size - startSample, (SAMPLE_RATE * 0.18).toInt())
+            val amp = if (isChorusOrPeak) 0.34 else 0.24
             for (i in 0 until len) {
                 val t = i.toDouble() / SAMPLE_RATE
                 val pitch = 135.0 * exp(-t * 28.0) + 46.0
-                val amp = if (preset == PresetCategory.EPIC_CINEMATIC) 0.42 else 0.28
-                buffer[startSample + i] += sin(2.0 * PI * pitch * t) * exp(-t * 14.0) * amp
+                buffer[startSample + i] += (sin(2.0 * PI * pitch * t) * exp(-t * 14.0) * amp).toFloat()
             }
         }
 
-        // Snare / Tek / Clap on 2 and 6
         if (beatPos == 2 || beatPos == 6) {
             val len = min(buffer.size - startSample, (SAMPLE_RATE * 0.11).toInt())
+            val amp = if (isChorusOrPeak) 0.18 else 0.12
             for (i in 0 until len) {
                 val t = i.toDouble() / SAMPLE_RATE
                 val noise = (rng.nextDouble() * 2.0 - 1.0)
                 val tone = sin(2.0 * PI * 210.0 * t)
-                val amp = if (preset == PresetCategory.ACOUSTIC) 0.08 else 0.16
-                buffer[startSample + i] += (noise * 0.7 + tone * 0.3) * exp(-t * 26.0) * amp
-            }
-        }
-
-        // Subtle hi-hat / Riq shimmer on every step
-        if (preset != PresetCategory.EPIC_CINEMATIC || step % 2 == 0) {
-            val len = min(buffer.size - startSample, (SAMPLE_RATE * 0.035).toInt())
-            for (i in 0 until len) {
-                val t = i.toDouble() / SAMPLE_RATE
-                val noise = (rng.nextDouble() * 2.0 - 1.0)
-                buffer[startSample + i] += noise * exp(-t * 85.0) * 0.045
+                buffer[startSample + i] += ((noise * 0.7 + tone * 0.3) * exp(-t * 26.0) * amp).toFloat()
             }
         }
     }
 
-    private fun midiToFreq(midi: Int): Double {
-        return 440.0 * 2.0.pow((midi - 69) / 12.0)
-    }
+    private fun midiToFreq(midi: Int): Double = 440.0 * 2.0.pow((midi - 69) / 12.0)
 
     fun extractWaveformPeaksFromWav(wavFile: File, targetBars: Int = 64): List<Float> {
         return try {
@@ -397,25 +377,30 @@ object LocalMusicGenerator {
             putInt(36 + dataSize)
             put("WAVE".toByteArray(Charsets.US_ASCII))
             put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16) // PCM chunk size
-            putShort(1) // PCM format
-            putShort(1) // Mono
+            putInt(16)
+            putShort(1)
+            putShort(1)
             putInt(sampleRate)
-            putInt(sampleRate * 2) // Byte rate
-            putShort(2) // Block align
-            putShort(16) // Bits per sample
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
             put("data".toByteArray(Charsets.US_ASCII))
             putInt(dataSize)
         }.array()
 
-        val pcmBuffer = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in samples) {
-            pcmBuffer.putShort(s)
-        }
-
-        FileOutputStream(file).use { out ->
+        FileOutputStream(file).buffered().use { out ->
             out.write(header)
-            out.write(pcmBuffer.array())
+            val chunk = ByteBuffer.allocate(16384).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in samples) {
+                if (chunk.remaining() < 2) {
+                    out.write(chunk.array(), 0, chunk.position())
+                    chunk.clear()
+                }
+                chunk.putShort(s)
+            }
+            if (chunk.position() > 0) {
+                out.write(chunk.array(), 0, chunk.position())
+            }
         }
     }
 
@@ -443,10 +428,9 @@ object LocalMusicGenerator {
         )
 
         val out = ByteArrayOutputStream()
-        // Header MThd
         out.write("MThd".toByteArray(Charsets.US_ASCII))
         out.write(intToBytes(6))
-        out.write(shortToBytes(1)) // Format 1
+        out.write(shortToBytes(1))
         out.write(shortToBytes(tracks.size))
         out.write(shortToBytes(ticksPerQuarter))
 
@@ -462,7 +446,6 @@ object LocalMusicGenerator {
     private fun buildTempoTrack(bpm: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val microSecondsPerQuarter = (60_000_000 / bpm.coerceIn(40, 220))
-        // Delta 0, Meta Tempo FF 51 03
         out.write(0x00)
         out.write(0xFF)
         out.write(0x51)
@@ -470,7 +453,6 @@ object LocalMusicGenerator {
         out.write((microSecondsPerQuarter shr 16) and 0xFF)
         out.write((microSecondsPerQuarter shr 8) and 0xFF)
         out.write(microSecondsPerQuarter and 0xFF)
-        // End of track
         out.write(0x00)
         out.write(0xFF)
         out.write(0x2F)
@@ -509,7 +491,6 @@ object LocalMusicGenerator {
             out.write(m.data1)
             if (m.data2 != null) out.write(m.data2)
         }
-        // End of track
         out.write(0x00)
         out.write(0xFF)
         out.write(0x2F)
